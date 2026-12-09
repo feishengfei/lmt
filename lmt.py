@@ -2,10 +2,12 @@
 import sys
 import json
 import urllib.request
+import argparse
+from pathlib import Path
 
 # Qwen3‑TTS支持全部10种语言标签，可在此调整启用列表
 # FAV_LIST = ["EN", "CN", "JA", "KO", "DE", "FR", "ES", "IT", "PT", "RU"]
-FAV_LIST = ["EN", "CN", "JA"]
+FAV_LIST = ["CN"]
 
 # 内置4套提示词，顺序：EN, CN, JA, KO
 PROMPTS = [
@@ -93,7 +95,8 @@ REGRAS:
 
 MODEL_NAME = "gemma-4-e4b-it"
 API_URL = "http://localhost:1234/api/v1/chat"
-TIMEOUT = 60
+TIMEOUT = 120
+
 
 def call_llm(text: str, sys_prompt: str) -> str:
     payload = {
@@ -115,30 +118,49 @@ def call_llm(text: str, sys_prompt: str) -> str:
             for item in resp.get("output", []):
                 if item.get("type") == "message":
                     return item.get("content", "").strip()
-            return f"[{PROMPTS[0]['label']}] 无message输出"
+            return f"[NO_OUTPUT]"
     except Exception as e:
         return f"[ERROR] {str(e)}"
 
+
 def main():
-    # 模式1：参数传入 lmt.py "text"
-    # 模式2：管道输入 echo text | lmt.py
-    if len(sys.argv) >= 2:
-        source_text = sys.argv[1]
+    parser = argparse.ArgumentParser(description="lmt.py 本地多语种字幕翻译工具")
+    parser.add_argument("input", nargs="?", default=None, help="待翻译文本 / 文件路径；不传读取 stdin")
+    parser.add_argument("--json", action="store_true", help="输出JSON结构化格式，便于程序解析")
+    args = parser.parse_args()
+
+    # 获取源文本
+    source_text: str
+    if args.input is not None:
+        p = Path(args.input)
+        if p.is_file():
+            # 参数是存在的文件，读取文件内容
+            source_text = p.read_text(encoding="utf-8")
+        else:
+            # 当作普通文本
+            source_text = args.input
     else:
         source_text = sys.stdin.read()
 
-    if not source_text.strip():
-        print("用法:\n  lmt.py \"待翻译文本\"\n  或者 echo 文本 | lmt.py", file=sys.stderr)
+    source_text = source_text.strip()
+    if not source_text:
+        print("错误：输入为空。\n用法示例：\n  lmt.py \"待翻译文字\"\n  lmt.py input.txt\n  echo 文本 | lmt.py", file=sys.stderr)
         sys.exit(1)
 
-    results = []
+    result_dict = {}
+    result_lines = []
     for p in PROMPTS:
-        if p["label"] in FAV_LIST:
-            res = call_llm(source_text, p["system"])
-            results.append(f"【{p['label']}】{res}")
+        label = p["label"]
+        if label in FAV_LIST:
+            trans = call_llm(source_text, p["system"])
+            result_dict[label] = trans
+            result_lines.append(f"【{label}】{trans}")
 
-    out = "\n".join(results)
-    print(out)
+    if args.json:
+        print(json.dumps(result_dict, ensure_ascii=False))
+    else:
+        print("\n".join(result_lines))
+
 
 if __name__ == "__main__":
     main()
