@@ -7,7 +7,7 @@ from pathlib import Path
 # ===================== 配置项 =====================
 API_URL = "http://localhost:1234/api/v1/chat"
 MODEL_NAME = "gemma-4-e4b-it"
-TIMEOUT = 600
+TIMEOUT = 1200
 MAX_OUTPUT_TOKENS = 131072
 
 SYSTEM_PROMPT = """你是专业Markdown文档翻译模型。将输入文档全部英文内容翻译成通顺中文。
@@ -38,7 +38,12 @@ def make_output_path(src: Path) -> Path:
     return src.with_name(new_name)
 
 
-def call_llm_markdown(text: str) -> str:
+def call_llm_markdown(text: str) -> tuple[str | None, dict, str | None]:
+    """
+    返回: (输出文本, stats字典, 错误信息)
+    成功：(content, stats, None)
+    失败：(None, {}, error_string)
+    """
     payload = {
         "model": MODEL_NAME,
         "input": text,
@@ -55,12 +60,20 @@ def call_llm_markdown(text: str) -> str:
     try:
         with urllib.request.urlopen(req, timeout=TIMEOUT) as f:
             resp = json.load(f)
+            # 提取输出文本
+            content = None
             for item in resp.get("output", []):
                 if item.get("type") == "message":
-                    return item.get("content", "").strip()
-            return "[NO_OUTPUT]"
+                    content = item.get("content", "").strip()
+                    break
+            if content is None:
+                return None, {}, "[NO_OUTPUT]"
+            # 提取LM Studio原生stats指标
+            stats = resp.get("stats", {})
+            return content, stats, None
+
     except Exception as e:
-        return f"[ERROR] {str(e)}"
+        return None, {}, f"[ERROR] {str(e)}"
 
 
 def main():
@@ -79,6 +92,10 @@ def main():
     stat_skip_binary = 0
     stat_fail_decode = 0
     stat_fail_api = 0
+
+    # token全局汇总
+    total_input_tokens = 0
+    total_output_tokens = 0
 
     for arg in file_args:
         src_path = Path(arg)
@@ -129,16 +146,28 @@ def main():
         print(f"源文件字符数：{source_char_count}")
 
         # 6. 调用翻译接口
-        result = call_llm_markdown(source_text)
-        if result.startswith("[ERROR]") or result == "[NO_OUTPUT]":
-            print(f"❌ 翻译接口失败: {result}")
+        result_text, stats, err_msg = call_llm_markdown(source_text)
+        if err_msg is not None or result_text is None:
+            print(f"❌ 翻译接口失败: {err_msg}")
             stat_fail_api += 1
             continue
 
-        target_char_count = len(result)
+        target_char_count = len(result_text)
+
+        # 打印本次推理统计（防御取值，stats缺失返回0）
+        in_tok = stats.get("input_tokens", 0)
+        out_tok = stats.get("total_output_tokens", 0)
+        tps = stats.get("tokens_per_second", 0.0)
+        ttft = stats.get("time_to_first_token_seconds", 0.0)
+        print(f"📈推理统计 | input_tokens={in_tok}, output_tokens={out_tok}, tok/s={tps:.2f}, ttft_s={ttft:.2f}")
+
+        # 累加全局token
+        total_input_tokens += in_tok
+        total_output_tokens += out_tok
+
         # 写入输出
         try:
-            out_path.write_text(result, encoding="utf-8")
+            out_path.write_text(result_text, encoding="utf-8")
             print(f"✅ 完成输出：{out_path} | 译文字符数：{target_char_count}")
             stat_success += 1
         except Exception as e:
@@ -146,7 +175,7 @@ def main():
             stat_fail_api += 1
 
     # ========== 汇总统计 ==========
-    print("\n" + "=" * 60)
+    print("\n" + "=" * 70)
     print("📊 批量处理统计汇总")
     print(f"总传入文件数     : {stat_total}")
     print(f"✅ 翻译成功      : {stat_success}")
@@ -156,7 +185,8 @@ def main():
     print(f"⏭️ 跳过‑二进制文件: {stat_skip_binary}")
     print(f"❌ 失败‑解码错误  : {stat_fail_decode}")
     print(f"❌ 失败‑翻译接口  : {stat_fail_api}")
-    print("=" * 60)
+    print(f"🔢 Token全局汇总 | total_input_tokens={total_input_tokens}, total_output_tokens={total_output_tokens}")
+    print("=" * 70)
 
 
 if __name__ == "__main__":
