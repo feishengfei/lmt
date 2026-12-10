@@ -7,7 +7,7 @@ from pathlib import Path
 
 # Qwen3‑TTS支持全部10种语言标签，可在此调整启用列表
 # FAV_LIST = ["EN", "CN", "JA", "KO", "DE", "FR", "ES", "IT", "PT", "RU"]
-FAV_LIST = ["CN"]
+FAV_LIST = ["EN", "CN", "JA"]
 
 # 内置4套提示词，顺序：EN, CN, JA, KO
 PROMPTS = [
@@ -33,7 +33,8 @@ RULES:
 ルール：
 1. 翻訳結果のテキストだけ出力せよ。
 2. 思考プロセス、分析、解説を一切出力禁止。
-3. Markdown、注釈、余分な文章は出力しない。"""
+3. Markdown、注釈、余分な文章は出力しない。
+4. 振假名は「漢字 (かんじ)」の形式で出力する。"""
     },
     {
         "label": "KO",
