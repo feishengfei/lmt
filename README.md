@@ -1,6 +1,4 @@
-# 更新后完整 README.md
-```markdown
-# 本地LM‑Studio工具集 (lmt / mtlm / vlm)
+# 本地LM‑Studio工具集 (lmt / mtlm / vlm / cstrings_translate)
 基于 Gemma 系列模型、适配 LM‑Studio 本地网关的一套命令行工具集，用于翻译、Markdown文档处理、图片视觉解析，全部不走公网，隐私可控。
 
 ## 工具清单
@@ -9,6 +7,7 @@
 |`lmt.py`|短文本字幕多语种翻译，支持管道输入|仅Python标准库|
 |`mtlm.py`|批量Markdown文档英译中，保留格式、跳过代码块，输出`*_cn.md`|仅Python标准库|
 |`vlm.py`|多模态视觉解析，本地图片 / HTTP图片URL，输出YAML数组（画面描述+OCR文本）|`pillow`|
+|`xcstrings_translate.py`|Xcode String Catalog(`Localizable.xcstrings`)本地化批量翻译|`tqdm`|
 
 ## lmt.py
 本地命令行翻译工具，基于 Gemma 系列模型，适配 Qwen3‑TTS 支持的多语种，适合字幕、歌词、音频流水线自动化。
@@ -166,14 +165,28 @@ python3 vlm.py pic.png | python3 lmt.py
 - vlm + lmt流水线：图片OCR识别后直接多语种翻译
 - 更多Automator快捷动作封装
 
-## 许可
-自用工具脚本，按需修改，适配个人字幕 & 文档 & 图像识别工作流。
+---
+
+## xcstrings_translate.py
+Xcode `Localizable.xcstrings`（String Catalog）批量UI本地化翻译工具。
+读取xcstrings JSON，调用本地LM‑Studio接口批量补译多国语；**不会覆盖已经 state=translated 的条目，适合增量迭代**。
+遵循 xcstrings 1.3 schema，输出文件Xcode可以直接打开识别。
+
+### 特性
+- 源语言使用xcstrings内部`sourceLanguage`(一般为`en`)，源语言不生成localizations，复用key作为原始文本；`en‑GB`/`en‑AU`英语变体可以作为目标语种处理
+- 内置多语种提示词：`zh‑Hans`、`zh‑Hant`、`ja`、`ko`、`de`、`fr`、`es`、`it`、`pt‑BR`、`ru`、`en‑GB`、`en‑AU`、`ar`(阿拉伯 RTL)、`sv`(瑞典语)
+- 可在脚本内修改`TARGET_LANGS`增减目标语种；新增语种需要同步补充`LANG_PROMPTS`提示词
+- 两种输出模式：
+  - 默认安静模式：使用 **tqdm** 进度条展示进度、ETA剩余预估，不打印单条翻译详情
+    - `-V/--verbose` 详细模式：打印每一条key、目标语言、模型返回译文，不显示进度条
+    - `-D/--dry‑run` 干跑模式：仅模拟翻译，**不写入磁盘**，用来预校验结果
+    - LLM调用失败标记`[ERROR]`，出错条目直接跳过，不污染xcstrings文件，继续处理剩余key
+    - 原地写回原xcstrings文件；建议执行前git提交或手动备份文件
+
+### 前置依赖
+```bash
+pip install tqdm
 ```
 
-### 修改点说明
-1. 增加总标题与工具清单表格，一目了然区分3个脚本；
-2. 原有`lmt.py`文档完整保留，只做少量微调；
-3. 新增完整`mtlm.py`章节：特性、配置、使用示例；
-4. 新增完整`vlm.py`章节：特性、依赖、配置、调用示例、macOS Automator提示、模型注意事项；
-5. 更新流水线示例，展示`vlm.py | lmt.py`串联用法；
-6. 更新扩展方向。
+## 许可
+自用工具脚本，按需修改，适配个人字幕 & 文档 & 图像识别工作流。
