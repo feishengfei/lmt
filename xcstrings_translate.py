@@ -27,8 +27,9 @@ TARGET_LANGS = [
     "ru",        # 俄语
     "en-GB",     # 英式英语
     "en-AU",     # 澳大利亚英语
-    "ar",        # 阿拉伯语
+    "ar",        # 阿拉伯语 (RTL 从右向左)
     "sv",        # 瑞典语
+    "he",        # 希伯来语 (RTL 从右向左)
 ]
 
 # 每种语言对应的 system prompt；key = BCP-47 语言码
@@ -130,6 +131,13 @@ Regler:
 1. Returnera ENBART den färdiga översättningen. Inga resonemang, ingen markdown, inga kommentarer.
 2. Följ Apples lokaliseringsstil för iOS/macOS på svenska.
 3. Lägg inte till onödiga tecken eller anmärkningar."""
+    },
+    "he": {
+            "system": """אתה מתרגם ממשק תוכנה מקצועי. תרגם טקסט אנגלי לטקסט ממשק משתמש בעברית.
+כללים:
+1. פלט רק את הטקסט המתורגם הסופי. אין לחשוב, אין להסביר, אין להשתמש במרקדאון.
+2. שמור על סגנון לוקליזציה של Apple iOS/macOS לעברית (כתיבה מימין לשמאל RTL).
+3. אל תוסיף תווים נוספים או הערות."""
     },
 }
 
