@@ -3,12 +3,16 @@ import sys
 import json
 import urllib.request
 import argparse
+import re
 from pathlib import Path
 
 # ===================== 配置区（可修改） =====================
-# FAV_LIST：现在使用 BCP-47 标准标签（小写为主），不再使用旧大写代号
-# 旧大写示例 ["EN", "CN", "JA", "KO"] 需要迁移为下方格式
+# FAV_LIST：现在使用 BCP-47 标准标签（小写为主）
 FAV_LIST = ["en", "zh-Hans", "ja"]
+# 离线模式本地MLX模型路径：本地文件夹 或者 HF repo id
+OFFLINE_MODEL_PATH = str(Path.home() / ".lmstudio/models/lmstudio-community/gemma-4-E4B-it-MLX-4bit")
+OFFLINE_TEMP = 0.1
+OFFLINE_MAX_TOKENS = 2048
 
 # PROMPTS key：BCP-47 语言标签；system 使用 lmt 字幕翻译风格提示词
 PROMPTS = {
@@ -113,27 +117,25 @@ Regler:
     }
 }
 
+# HTTP 模式配置（不使用--offline时生效）
 MODEL_NAME = "gemma-4-e4b-it-mlx"
 API_URL = "http://localhost:1234/api/v1/chat"
 TIMEOUT = 120
 # ===================== 配置区结束 =====================
 
+# 离线全局缓存：只加载一次模型，多次翻译复用model/tokenizer
+_offline_model = None
+_offline_tokenizer = None
+g_offline_model_path: Path | None = None
 
 def normalize_bcp47(tag_input: str) -> str:
-    """
-    将输入语言标签做简单归一化，兼容大小写；
-    仅做大小写规整，不做复杂语言回退，返回与PROMPTS key完全匹配的字符串
-    """
     mapping = {k.lower(): k for k in PROMPTS.keys()}
     return mapping.get(tag_input.lower(), tag_input)
 
-
 def bcp47_to_upper_label(bcp_tag: str) -> str:
-    """内部BCP-47标签转为输出展示大写标签，保持与旧版输出key兼容"""
     return bcp_tag.upper()
 
-
-def call_llm(text: str, sys_prompt: str) -> str:
+def call_llm_http(text: str, sys_prompt: str) -> str:
     payload = {
         "model": MODEL_NAME,
         "input": text,
@@ -153,26 +155,87 @@ def call_llm(text: str, sys_prompt: str) -> str:
             for item in resp.get("output", []):
                 if item.get("type") == "message":
                     return item.get("content", "").strip()
-            return f"[NO_OUTPUT]"
+            return "[NO_OUTPUT]"
     except Exception as e:
         return f"[ERROR] {str(e)}"
 
+def load_offline_model(model_path: Path):
+    """加载MLX模型，全局只加载一次；必须传入Path对象，规避huggingface-hub repo-id校验bug"""
+    global _offline_model, _offline_tokenizer
+    if _offline_model is not None and _offline_tokenizer is not None:
+        return _offline_model, _offline_tokenizer
+    try:
+        from mlx_lm import load
+    except ImportError:
+        raise RuntimeError("未安装mlx-lm，请执行 pip install mlx-lm")
+    if not model_path.exists():
+        raise FileNotFoundError(f"离线模型目录不存在：{model_path.resolve()}")
+    print(f"[Offline] Loading model: {model_path.resolve()}", file=sys.stderr)
+    model, tokenizer = load(model_path)
+    _offline_model = model
+    _offline_tokenizer = tokenizer
+    return model, tokenizer
+
+def call_llm_offline(text: str, sys_prompt: str) -> str:
+    """离线mlx-lm推理，使用apply_chat_template，构造sampler，剥离thought标记"""
+    try:
+        assert g_offline_model_path is not None
+        model, tokenizer = load_offline_model(g_offline_model_path)
+        messages = [
+            {"role": "system", "content": sys_prompt},
+            {"role": "user", "content": text}
+        ]
+        prompt = tokenizer.apply_chat_template(
+            messages,
+            add_generation_prompt=True,
+            tokenize=False
+        )
+        from mlx_lm import generate
+        from mlx_lm.sample_utils import make_sampler
+
+        sampler = make_sampler(temp=OFFLINE_TEMP)
+
+        resp = generate(
+            model,
+            tokenizer,
+            prompt=prompt,
+            max_tokens=OFFLINE_MAX_TOKENS,
+            sampler=sampler,
+            verbose=False
+        )
+        # 正则移除 <|channel>thought ... <channel|> 思考块
+        cleaned = re.sub(r"<\|channel>thought.*?<channel\|>", "", resp, flags=re.DOTALL)
+        cleaned = cleaned.strip()
+        return cleaned
+
+    except Exception as e:
+        import traceback
+        err_text = str(e) + "\n" + traceback.format_exc()
+        return f"[ERROR] {err_text}"
 
 def main():
-    parser = argparse.ArgumentParser(description="lmt.py 本地多语种字幕翻译工具（BCP-47标签）")
+    global g_offline_model_path
+    parser = argparse.ArgumentParser(description="lmt.py 本地多语种字幕翻译工具（BCP-47标签；-O离线mlx-lm）")
     parser.add_argument("input", nargs="?", default=None, help="待翻译文本 / 文件路径；不传读取 stdin")
     parser.add_argument("--json", action="store_true", help="输出JSON结构化格式，便于程序解析（key为大写标签，兼容旧版）")
     parser.add_argument("-l", "--language", help="指定单个目标BCP-47语言标签，覆盖FAV_LIST，大小写均可")
     parser.add_argument("-L", "--list", action="store_true", help="列出全部支持的BCP-47语言标签，打印后直接退出，最高优先级")
+    parser.add_argument("-O", "--offline", action="store_true", help="离线模式：直接mlx-lm加载本地模型，不走LM-Studio localhost http接口")
+    parser.add_argument("--model-path", help="离线模式下模型目录路径，覆盖脚本内OFFLINE_MODEL_PATH配置")
     args = parser.parse_args()
 
-    # -L 最高优先级，直接打印可用标签并退出
     if args.list:
         supported = " ".join(PROMPTS.keys())
         print(supported)
         sys.exit(0)
 
-    # 确定本次待翻译语言集合
+    # 设置离线模型路径
+    if args.offline:
+        if args.model_path:
+            g_offline_model_path = Path(args.model_path).expanduser().resolve()
+        else:
+            g_offline_model_path = Path(OFFLINE_MODEL_PATH).expanduser().resolve()
+
     target_lang_set: list[str]
     if args.language is not None:
         norm_lang = normalize_bcp47(args.language)
@@ -183,7 +246,6 @@ def main():
     else:
         target_lang_set = FAV_LIST
 
-    # 获取源文本
     source_text: str
     if args.input is not None:
         p = Path(args.input)
@@ -193,11 +255,16 @@ def main():
             source_text = args.input
     else:
         source_text = sys.stdin.read()
-
     source_text = source_text.strip()
     if not source_text:
-        print("错误：输入为空。\n用法示例：\n  lmt.py \"待翻译文字\"\n  lmt.py input.txt\n  echo 文本 | lmt.py\n  lmt.py \"hi\" -l ja\n  lmt.py -L", file=sys.stderr)
+        print("错误：输入为空。\n用法示例：\n  lmt.py \"待翻译文字\"\n  lmt.py input.txt\n  echo 文本 | lmt.py\n  lmt.py \"hi\" -l ja\n  lmt.py -L\n  lmt.py -O \"some text\"\n  lmt.py -O --model-path ~/my-model \"text\"", file=sys.stderr)
         sys.exit(1)
+
+    # 选择推理后端
+    if args.offline:
+        call_fn = call_llm_offline
+    else:
+        call_fn = call_llm_http
 
     result_dict = {}
     result_lines = []
@@ -205,7 +272,7 @@ def main():
         if bcp_tag not in PROMPTS:
             continue
         prompt_item = PROMPTS[bcp_tag]
-        trans = call_llm(source_text, prompt_item["system"])
+        trans = call_fn(source_text, prompt_item["system"])
         out_label = bcp47_to_upper_label(bcp_tag)
         result_dict[out_label] = trans
         result_lines.append(f"【{out_label}】{trans}")
@@ -214,7 +281,6 @@ def main():
         print(json.dumps(result_dict, ensure_ascii=False))
     else:
         print("\n".join(result_lines))
-
 
 if __name__ == "__main__":
     main()
