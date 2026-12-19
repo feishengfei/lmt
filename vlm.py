@@ -12,7 +12,7 @@ from typing import Optional, Tuple
 
 # ===================== 配置项 =====================
 API_URL = "http://localhost:1234/api/v1/chat"
-MODEL_NAME = "gemma-4-e4b-it"
+MODEL_NAME = "gemma-4-e4b-it-mlx"
 TIMEOUT = 1200          # LLM推理超时
 DOWNLOAD_TIMEOUT = 15  # URL图片下载独立超时
 CONTEXT_LENGTH = 8192

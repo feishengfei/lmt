@@ -6,7 +6,7 @@ from pathlib import Path
 
 # ===================== 配置项 =====================
 API_URL = "http://localhost:1234/api/v1/chat"
-MODEL_NAME = "gemma-4-e4b-it"
+MODEL_NAME = "gemma-4-e4b-it-mlx"
 TIMEOUT = 1200
 MAX_OUTPUT_TOKENS = 131072
 

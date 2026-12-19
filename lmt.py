@@ -113,7 +113,7 @@ Regler:
     }
 }
 
-MODEL_NAME = "gemma-4-e4b-it"
+MODEL_NAME = "gemma-4-e4b-it-mlx"
 API_URL = "http://localhost:1234/api/v1/chat"
 TIMEOUT = 120
 # ===================== 配置区结束 =====================

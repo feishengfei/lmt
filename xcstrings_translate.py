@@ -142,7 +142,7 @@ Regler:
 }
 
 # LM-Studio OpenAI-compatible endpoint (使用标准 chat/completions，和 lmt.py 区分)
-MODEL_NAME = "gemma-4-e4b-it"
+MODEL_NAME = "gemma-4-e4b-it-mlx"
 API_URL = "http://localhost:1234/v1/chat/completions"
 TIMEOUT = 120
 # ===================== 配置区结束 =====================
